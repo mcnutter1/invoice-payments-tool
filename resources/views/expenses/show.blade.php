@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title', ($expense->kind === 'bill' ? 'Bill' : 'Expense'))
 @section('content')
-@include('expenses._tabs', ['active' => $expense->source === 'mileage' ? 'mileage' : 'expenses'])
+@include('expenses._tabs', ['active' => in_array($expense->source, ['mileage', 'toll'], true) ? 'mileage' : 'expenses'])
 <div class="flex flex-wrap items-start justify-between gap-3">
     <div>
         <h1>{{ $expense->kind === 'bill' ? 'Bill' : 'Expense' }} · @money($expense->total_cents) @include('partials.status', ['s' => $expense->status])</h1>
@@ -57,7 +57,16 @@
                 <dt>IRS rate</dt><dd>{{ rtrim(rtrim(number_format($t->rate_millis / 10, 1), '0'), '.') }}¢ / mile</dd>
                 <dt>Purpose</dt><dd>{{ $t->purpose }}</dd>
                 @if ($t->vehicle)<dt>Vehicle</dt><dd>{{ $t->vehicle }}</dd>@endif
+                @if ($t->tollExpense && ! $t->tollExpense->voided_at)<dt>Tolls</dt><dd><a href="{{ $bu }}/expenses/{{ $t->toll_expense_id }}">@money($t->tollExpense->total_cents)</a> (separate expense)</dd>@endif
             </dl></div>
+        @endif
+        @if ($expense->source === 'toll' && $expense->tollTrip)
+            @php($t = $expense->tollTrip)
+            <div class="card card-body text-sm"><h2 class="mb-2">Trip tolls</h2><dl class="dl">
+                <dt>Trip</dt><dd><a href="{{ $bu }}/expenses/{{ $t->expense_id }}">{{ $t->trip_date->format('M j, Y') }} · {{ $t->purpose }}</a></dd>
+                <dt>Route</dt><dd>{{ $t->from_location ?: '—' }} → {{ $t->to_location ?: '—' }}{{ $t->round_trip ? ' (round trip)' : '' }}</dd>
+            </dl>
+            <p class="hint mt-2">Estimated from the driving route. Edit this expense to match your toll statement, or edit the trip to recalculate.</p></div>
         @endif
         @if ($expense->source === 'import' && $expense->import_meta)
             <div class="card card-body text-sm"><h2 class="mb-2">Imported transaction</h2><dl class="dl">

@@ -45,6 +45,19 @@ Machine-readable export of one business's books for downstream systems such as M
 - **Venmo** — no public payments API exists, so a business-controlled automation posts receipts with `Authorization: Bearer vnm_…` (`transaction_id`, `amount`, optional `date`, `note`, `sender`, `fee`). Matching: invoice number in the note, else a single open Venmo report with the same amount. Auto-record is opt-in; otherwise a feed-verified report waits in Payments → Client payment reports.
 - **ACH / wire** — instructions only; confirmed manually. Bank name is looked up from `FINANCE_ROUTING_LOOKUP_URL` (default bankrouting.io, Federal Reserve directory data) and, for SWIFT, `FINANCE_SWIFT_LOOKUP_URL`/`FINANCE_SWIFT_LOOKUP_KEY` (API Ninjas when a key is set; otherwise a built-in list of major US banks).
 
+## Mileage addresses, distance and tolls (OpenStreetMap)
+
+The mileage form's From/To fields autocomplete from the business office, active clients' site (service) and billing
+addresses, vendor addresses, and the 25 most frequent past trip ends. They also search addresses live, and picking
+both ends fills in the one-way driving miles.
+
+- **Address search** — `GET /b/{ulid}/mileage/places?q=` proxies [Photon](https://photon.komoot.io) (`FINANCE_GEOCODER_URL`), biased toward the business address. No key.
+- **Driving routes** — `GET /b/{ulid}/mileage/route?from=&to=[&from_coords=lat,lon&to_coords=]` geocodes any address-book text, then calls the [OSRM](https://project-osrm.org) public router (`FINANCE_ROUTER_URL`) for the fastest route and up to 3 alternatives. Responses are cached for 30 days. Both endpoints require `expenses.manage` and are limited to 90 requests/minute per session.
+- **Tolls** — OSM routers don't price tolls. `TollEstimator` matches each route step's road name or ref against the facility list in `config/tolls.php` and prices it with the rate in effect on the **trip date**. Turnpikes are priced per mile. One-way crossings, such as the Hudson crossings eastbound into NY, are charged only in their tolled direction (on the return leg for round trips). Each rate has a cash/toll-by-mail price and an E-ZPass price (Port Authority uses peak); `FINANCE_TOLL_PASS=cash|pass` sets the default.
+- **Toll price updates** — `finance:toll-rates` runs weekly (Thursday 13:00 UTC) and reads passenger-car prices published by the Port Authority of NY & NJ (dated "Month Year Toll Rates" tables, so announced increases take effect on their date), DRPA, DRBA (Delaware Memorial Bridge) and DRJTBC. Changed prices become dated rows in `toll_rates`; unchanged prices are marked verified. If a page can't be read, the failure is logged and the last known price stays in use. MTA blocks automated requests, and the turnpikes don't publish per-mile tables, so those rates are maintained by hand on **Platform → Toll rates** (which also has *Check authorities now*). Rates not verified within `tolls.stale_after_days` (365) are flagged in the toll modal.
+- **Auto add and link tolls** — the modal lists each route as a toll scenario. The chosen tolls become a separate `source = toll` expense under *Vehicle Tolls & Parking* (`system_key = tolls`) linked by `mileage_trips.toll_expense_id`. It follows the trip's date, client, project and billable flag, and is voided when the trip is deleted or its tolls are removed.
+- Set `FINANCE_ROUTING_ENABLED=false` to turn off lookups (no addresses leave the server); the form then works as plain text + manual miles.
+
 ## Notification service
 
 Contract supplied by the owner (the docs URL returns 404; `POST /api/send.php` answers 401 unauthenticated, confirming the endpoint exists):

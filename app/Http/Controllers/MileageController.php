@@ -8,6 +8,8 @@ use App\Models\MileageTrip;
 use App\Models\Project;
 use App\Services\Expenses\ExpenseService;
 use App\Services\Expenses\MileageService;
+use App\Services\Expenses\PlaceBook;
+use App\Services\Expenses\RouteFinder;
 use Illuminate\Http\Request;
 
 class MileageController extends Controller
@@ -23,7 +25,7 @@ class MileageController extends Controller
     {
         $b = $this->biz();
         [$from, $to] = [$request->query('from', $b->localToday()->startOfYear()->toDateString()), $request->query('to', $b->localToday()->toDateString())];
-        $q = MileageTrip::with('client', 'project', 'expense')->where('business_id', $b->id)->whereBetween('trip_date', [$from, $to]);
+        $q = MileageTrip::with('client', 'project', 'expense', 'tollExpense')->where('business_id', $b->id)->whereBetween('trip_date', [$from, $to]);
         if ($c = $request->query('client')) $q->where('client_id', (int) $c);
         if ($p = $request->query('project')) $q->where('project_id', (int) $p);
         $trips = $q->orderByDesc('trip_date')->orderByDesc('id')->get();
@@ -41,6 +43,7 @@ class MileageController extends Controller
     private function formData(?MileageTrip $t = null): array
     {
         $b = $this->biz();
+        $tolls = $t ? $this->service->tollExpense($t)?->load('lines') : null;
 
         return [
             'trip' => $t,
@@ -50,6 +53,10 @@ class MileageController extends Controller
             'rates' => MileageRate::orderBy('effective_from')->get()->map(fn ($r) => ['from' => $r->effective_from->toDateString(), 'millis' => $r->business_rate_millis])->values(),
             'vehicles' => MileageTrip::where('business_id', $b->id)->whereNotNull('vehicle')->distinct()->orderBy('vehicle')->pluck('vehicle'),
             'ownerAccount' => $b->account('owner_contributions')->id,
+            'places' => app(PlaceBook::class)->entries($b),
+            'routing' => app(RouteFinder::class)->enabled(),
+            'tollPass' => config('finance.routing.toll_pass') === 'pass' ? 'pass' : 'cash',
+            'tollExpense' => $tolls,
         ];
     }
 
@@ -78,14 +85,63 @@ class MileageController extends Controller
             'payment_account_id' => ['required', 'integer'],
             'billable' => ['nullable', 'boolean'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'tolls_action' => ['nullable', 'in:set,remove'],
+            'tolls' => ['nullable', 'array', 'max:30'],
+            'tolls.*.name' => ['nullable', 'string', 'max:150'],
+            'tolls.*.amount' => ['nullable', 'numeric', 'min:0', 'max:1000'],
+            'toll_payment_account_id' => ['nullable', 'integer'],
+            'toll_route' => ['nullable', 'string', 'max:255'],
         ]);
+    }
+
+    /** Address book + frequent destinations are embedded in the form; this adds live address search. */
+    public function places(Request $request, RouteFinder $finder)
+    {
+        $q = (string) $request->query('q', '');
+        try {
+            return response()->json(['results' => $finder->suggest($q, $this->near($finder))]);
+        } catch (\App\Exceptions\DomainException $e) {
+            return response()->json(['results' => [], 'message' => $e->getMessage()], 503);
+        }
+    }
+
+    /** Driving routes between two places with miles, time and estimated tolls. */
+    public function route(Request $request, RouteFinder $finder)
+    {
+        $v = $request->validate([
+            'from' => ['required', 'string', 'max:200'], 'to' => ['required', 'string', 'max:200'],
+            'from_coords' => ['nullable', 'string', 'max:60'], 'to_coords' => ['nullable', 'string', 'max:60'],
+            'date' => ['nullable', 'date'],
+        ]);
+        try {
+            $near = $this->near($finder);
+            $from = RouteFinder::point($v['from_coords'] ?? null) ?? $finder->geocode($v['from'], $near);
+            $to = RouteFinder::point($v['to_coords'] ?? null) ?? $finder->geocode($v['to'], $near);
+            if (! $from || ! $to) {
+                return response()->json(['message' => 'Couldn’t find '.(! $from ? '“'.$v['from'].'”' : '“'.$v['to'].'”').' on the map — pick a suggestion or enter the miles manually.'], 422);
+            }
+
+            return response()->json(['from' => $from, 'to' => $to, 'routes' => $finder->routes($from, $to, $v['date'] ?? null)]);
+        } catch (\App\Exceptions\DomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 503);
+        }
+    }
+
+    /** The business office location, used to rank nearby address matches first. */
+    private function near(RouteFinder $finder): ?array
+    {
+        $lines = $this->biz()->addressLines();
+
+        return $lines ? $finder->quietly(fn () => $finder->geocode(implode(', ', $lines))) : null;
     }
 
     public function store(Request $request)
     {
         $trip = $this->service->create($this->biz(), $this->validated($request));
+        $tolls = $this->service->tollExpense($trip);
 
-        return $this->to('/mileage', 'Trip recorded: '.$trip->totalMiles().' mi = $'.number_format($trip->amount_cents / 100, 2).'.');
+        return $this->to('/mileage', 'Trip recorded: '.$trip->totalMiles().' mi = $'.number_format($trip->amount_cents / 100, 2).'.'
+            .($tolls ? ' Tolls of $'.number_format($tolls->total_cents / 100, 2).' recorded and linked.' : ''));
     }
 
     public function update(Request $request, int $id)

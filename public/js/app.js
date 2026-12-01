@@ -612,6 +612,222 @@
     });
   }
 
+  // Mileage places, driving distance and tolls: form[data-mileage-route] with [data-place-input] From/To fields.
+  {
+    const form = $('[data-mileage-route]');
+    if (form) {
+      const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const places = JSON.parse($('#mileage-places')?.textContent || '[]');
+      const [fromIn, toIn] = $$('[data-place-input]', form);
+      const milesIn = $('[name="miles"]', form);
+      const dateIn = $('[name="trip_date"]', form);
+      const round = $('[name="round_trip"][type="checkbox"]', form);
+      const status = $('[data-route-status]', form);
+      const openBtn = $('[data-route-box] [data-tolls-open]', form);
+      const dlg = $('#toll-dialog');
+      const summary = $('[data-tolls-summary]', form);
+      const actionIn = $('[data-tolls-action]', form);
+      const removeBox = $('[data-tolls-remove]', form);
+      const linkedHtml = ($('[data-tolls-text]', form)?.innerHTML || '').trim();
+      const passLabel = { cash: 'cash / toll-by-mail', pass: 'E-ZPass' };
+      const dur = (m) => (m >= 60 ? Math.floor(m / 60) + ' h ' : '') + (m % 60) + ' min';
+      let routes = null; let lastKey = ''; let pending = null; let routesDate = '';
+      let pass = form.dataset.tollPass || 'cash';
+      let pick = 0; let units = []; let applied = null;
+
+      // ----- Autocomplete -----
+      const wire = (input) => {
+        const list = document.getElementById(input.getAttribute('aria-controls'));
+        let items = []; let active = -1; let remote = []; let ctrl = null; let timer = null;
+        const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1; };
+        const local = (q) => {
+          const toks = q.toLowerCase().split(/\s+/).filter(Boolean);
+          return places.filter((p) => { const h = (p.label + ' ' + p.detail).toLowerCase(); return toks.every((t) => h.includes(t)); }).slice(0, 8);
+        };
+        const render = () => {
+          const q = input.value.trim();
+          items = [...local(q), ...remote.map((r) => ({ ...r, group: 'Address search' }))];
+          if (!items.length) { close(); return; }
+          let html = ''; let group = null;
+          items.forEach((it, i) => {
+            if (it.group !== group) { group = it.group; html += '<li class="ac-group" role="presentation">' + esc(group) + '</li>'; }
+            html += '<li class="ac-opt" role="option" id="' + list.id + '-' + i + '" data-i="' + i + '" aria-selected="' + (i === active) + '"><span class="ac-label">' + esc(it.label) + '</span>' + (it.detail ? '<span class="ac-detail">' + esc(it.detail) + '</span>' : '') + '</li>';
+          });
+          list.innerHTML = html; list.hidden = false; input.setAttribute('aria-expanded', 'true');
+        };
+        const search = () => {
+          const q = input.value.trim();
+          clearTimeout(timer); ctrl?.abort(); remote = [];
+          render();
+          if (q.length < 3) return;
+          timer = setTimeout(async () => {
+            ctrl = new AbortController();
+            try {
+              const res = await fetch(form.dataset.placesUrl + '?q=' + encodeURIComponent(q), { headers: { Accept: 'application/json' }, credentials: 'same-origin', signal: ctrl.signal });
+              const d = await res.json();
+              if (input.value.trim() !== q) return;
+              const seen = new Set(local(q).map((p) => p.value.toLowerCase()));
+              remote = (d.results || []).filter((r) => !seen.has(r.value.toLowerCase()));
+              if (document.activeElement === input) render();
+            } catch (_) { /* aborted or offline — saved places still work */ }
+          }, 300);
+        };
+        const choose = (i) => {
+          const it = items[i]; if (!it) return;
+          input.value = it.value;
+          if (it.lat != null) input.dataset.coords = it.lat + ',' + it.lon; else delete input.dataset.coords;
+          close(); calc();
+        };
+        const move = (d) => {
+          if (list.hidden) { render(); return; }
+          active = (active + d + items.length) % items.length;
+          $$('.ac-opt', list).forEach((o) => o.setAttribute('aria-selected', String(Number(o.dataset.i) === active)));
+          const cur = document.getElementById(list.id + '-' + active);
+          if (cur) { input.setAttribute('aria-activedescendant', cur.id); cur.scrollIntoView({ block: 'nearest' }); }
+        };
+        input.addEventListener('input', () => { delete input.dataset.coords; active = -1; search(); });
+        input.addEventListener('focus', () => { if (!input.value.trim()) render(); });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); move(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); } else if (e.key === 'Enter' && !list.hidden && active >= 0) { e.preventDefault(); choose(active); } else if (e.key === 'Escape' && !list.hidden) { e.stopPropagation(); close(); }
+        });
+        input.addEventListener('blur', () => setTimeout(() => { close(); calc(); }, 150));
+        list.addEventListener('mousedown', (e) => { const o = e.target.closest('.ac-opt'); if (o) { e.preventDefault(); choose(Number(o.dataset.i)); } });
+      };
+      [fromIn, toIn].forEach((i) => i && wire(i));
+
+      // ----- Driving distance -----
+      const tollsOf = (r) => r.tolls[round?.checked ? 'round_trip' : 'one_way'][pass];
+      const keyOf = () => [fromIn.value.trim(), toIn.value.trim(), fromIn.dataset.coords, toIn.dataset.coords].join('|');
+      const showStatus = () => {
+        const r = routes[applied ? applied.pick : 0];
+        const t = tollsOf(r);
+        status.innerHTML = '<strong>' + r.miles + ' mi</strong> one way · ' + dur(r.minutes) + (r.via ? ' via ' + esc(r.via) : '') + ' · '
+          + (t ? 'est. tolls <strong>' + money(t) + '</strong>' : (routes.some((x) => x.tolls.items.length) ? 'no tolls on this route' : 'no tolls'));
+        openBtn.hidden = !routes.some((x) => x.tolls.items.length);
+      };
+      // Editing (or a re-shown form): keep the saved miles until a place changes.
+      if (fromIn.value.trim() && toIn.value.trim()) {
+        lastKey = keyOf();
+        status.textContent = 'Change a place to recalculate the distance.';
+        openBtn.hidden = false;
+      }
+      const calc = async (force, fill = true) => {
+        const from = fromIn.value.trim(); const to = toIn.value.trim();
+        const key = keyOf();
+        if (!from || !to) return null;
+        if (key === lastKey && !force) return pending;
+        const changed = key !== lastKey;
+        lastKey = key;
+        status.textContent = 'Calculating driving distance…';
+        const qs = new URLSearchParams({ from, to, date: dateIn?.value || '' });
+        const day = dateIn?.value || '';
+        if (fromIn.dataset.coords) qs.set('from_coords', fromIn.dataset.coords);
+        if (toIn.dataset.coords) qs.set('to_coords', toIn.dataset.coords);
+        pending = (async () => {
+          try {
+            const res = await fetch(form.dataset.routeUrl + '?' + qs, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            const d = await res.json();
+            if (key !== lastKey) return null;
+            if (!res.ok || !d.routes?.length) { routes = null; openBtn.hidden = true; status.textContent = d.message || 'Couldn’t calculate the route — enter the miles manually.'; return null; }
+            routes = d.routes; routesDate = day;
+            if (changed && applied) resetApplied('Route changed — choose tolls again.');
+            if (fill) { milesIn.value = routes[0].miles; milesIn.dispatchEvent(new Event('input', { bubbles: true })); }
+            showStatus();
+            return routes;
+          } catch (_) { status.textContent = 'Route lookup unavailable — enter the miles manually.'; return null; }
+        })();
+        return pending;
+      };
+
+      // ----- Toll scenarios modal -----
+      const count = (it) => (it.outbound ? 1 : 0) + (round?.checked && it.return ? 1 : 0);
+      const resetUnits = () => { units = routes[pick].tolls.items.map((it) => it[pass]); };
+      const total = () => routes[pick].tolls.items.reduce((s, it, i) => s + count(it) * (units[i] || 0), 0);
+      const renderScenarios = () => {
+        const cheapest = Math.min(...routes.map(tollsOf));
+        $('[data-toll-scenarios]', dlg).innerHTML = routes.map((r, i) => {
+          const t = tollsOf(r);
+          const tags = [i === 0 ? '<span class="chip chip-blue">Fastest</span>' : '', t === 0 ? '<span class="chip chip-green">No tolls</span>' : (t === cheapest && routes.length > 1 ? '<span class="chip chip-green">Lowest tolls</span>' : '')].join(' ');
+          const names = r.tolls.items.map((it) => esc(it.facility)).join(', ');
+          return '<label class="pay-tile"><input class="sr-only" type="radio" name="_toll_route" form="toll-none" value="' + i + '"' + (i === pick ? ' checked' : '') + '><span class="pay-radio" aria-hidden="true"></span>'
+            + '<span class="min-w-0 flex-1"><span class="flex flex-wrap items-center gap-2 font-medium">' + esc(r.label) + ' ' + tags + '</span>'
+            + '<span class="block text-sm text-slate-500">' + r.miles + ' mi · ' + dur(r.minutes) + (r.via ? ' via ' + esc(r.via) : '') + '</span>'
+            + (names ? '<span class="block text-xs text-slate-500">' + names + '</span>' : '') + '</span>'
+            + '<span class="text-right font-semibold tabular-nums">' + money(t) + '</span></label>';
+        }).join('');
+      };
+      const renderItems = () => {
+        const its = routes[pick].tolls.items;
+        $('[data-toll-items]', dlg).innerHTML = its.length ? its.map((it, i) => {
+          const n = count(it);
+          return '<tr class="' + (n ? '' : 'text-slate-400') + '"><td>' + esc(it.facility) + (it.detail ? '<div class="text-xs text-slate-500">' + esc(it.detail) + '</div>' : '') + (it.generic ? '<div class="text-xs text-amber-700">Unlisted toll road — check the amount</div>' : '')
+            + (it.stale ? '<div class="text-xs text-amber-700">Price last verified ' + esc(new Date(it.verified + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' })) + ' — may be out of date</div>' : '') + '</td>'
+            + '<td class="num">' + n + '×</td>'
+            + '<td class="num"><input class="input w-24 text-right tabular-nums" type="number" min="0" step="0.01" data-unit="' + i + '" value="' + ((units[i] || 0) / 100).toFixed(2) + '" aria-label="' + esc(it.facility) + ' toll each"></td>'
+            + '<td class="num" data-line="' + i + '">' + money(n * (units[i] || 0)) + '</td></tr>';
+        }).join('') : '<tr><td colspan="4" class="text-slate-500">No tolls on this route.</td></tr>';
+        $('[data-toll-total]', dlg).textContent = money(total());
+        $('[data-toll-trip]', dlg).textContent = round?.checked ? '(round trip, ' + passLabel[pass] + ')' : '(one way, ' + passLabel[pass] + ')';
+      };
+      const openModal = async () => {
+        // Toll prices depend on the trip date; refresh them (not the miles) if it changed.
+        if (!routes || routesDate !== (dateIn?.value || '')) { await calc(true, false); if (!routes) return; }
+        if (applied && applied.routes === routes) { pick = applied.pick; pass = applied.pass; units = applied.units.slice(); } else { pick = 0; resetUnits(); }
+        $$('input[name="_toll_pass"]', dlg).forEach((r) => { r.checked = r.value === pass; });
+        renderScenarios(); renderItems();
+        dlg.showModal();
+      };
+      $$('[data-tolls-open]', form).forEach((b) => b.addEventListener('click', openModal));
+      dlg.addEventListener('change', (e) => {
+        if (e.target.name === '_toll_route') { pick = Number(e.target.value); resetUnits(); renderItems(); }
+        if (e.target.name === '_toll_pass') { pass = e.target.value; resetUnits(); renderScenarios(); renderItems(); }
+      });
+      dlg.addEventListener('input', (e) => {
+        const i = e.target.dataset.unit; if (i == null) return;
+        units[i] = toCents(e.target.value);
+        $('[data-line="' + i + '"]', dlg).textContent = money(count(routes[pick].tolls.items[i]) * units[i]);
+        $('[data-toll-total]', dlg).textContent = money(total());
+      });
+
+      // ----- Applying tolls to the form -----
+      const writeFields = () => {
+        const r = applied.routes[applied.pick];
+        const rows = r.tolls.items.map((it, i) => ({ it, n: count(it), unit: applied.units[i] || 0 })).filter((x) => x.n && x.unit > 0);
+        $('[data-tolls-fields]', form).innerHTML = rows.map((x, i) => '<input type="hidden" name="tolls[' + i + '][name]" value="' + esc(x.it.facility + (x.it.detail ? ' · ' + x.it.detail : '') + (x.n > 1 ? ' ×' + x.n : '')) + '">'
+          + '<input type="hidden" name="tolls[' + i + '][amount]" value="' + (x.n * x.unit / 100).toFixed(2) + '">').join('')
+          + '<input type="hidden" name="toll_payment_account_id" value="' + esc(applied.account) + '">'
+          + '<input type="hidden" name="toll_route" value="' + esc(r.label + (r.via ? ' via ' + r.via : '') + ', ' + r.miles + ' mi each way' + (round?.checked ? ' (round trip)' : '')) + '">';
+        const sum = rows.reduce((s, x) => s + x.n * x.unit, 0);
+        actionIn.disabled = false; actionIn.value = 'set';
+        if (removeBox) removeBox.checked = false;
+        $('[data-tolls-text]', form).innerHTML = rows.length
+          ? '<strong>Tolls to ' + (linkedHtml ? 'update' : 'add') + ':</strong> ' + money(sum) + ' <span class="text-slate-500">— ' + rows.map((x) => esc(x.it.facility)).join(', ') + ' · ' + passLabel[applied.pass] + '. Saved and linked when you ' + (linkedHtml ? 'save' : 'record') + ' the trip.</span>'
+          : '<strong>No tolls</strong> <span class="text-slate-500">— ' + (linkedHtml ? 'linked tolls will be removed when you save.' : 'nothing will be added.') + '</span>';
+        summary.hidden = false;
+      };
+      $('[data-toll-apply]', dlg).addEventListener('click', () => {
+        applied = { routes, pick, pass, units: units.slice(), account: $('[data-toll-account]', dlg).value };
+        const r = routes[pick];
+        if (Number(milesIn.value) !== r.miles) { milesIn.value = r.miles; milesIn.dispatchEvent(new Event('input', { bubbles: true })); }
+        writeFields();
+        showStatus();
+        dlg.close();
+      });
+      // Forget chosen tolls; an already-linked toll expense is kept unless "Remove linked tolls" is ticked.
+      function resetApplied(note) {
+        applied = null; actionIn.disabled = true; actionIn.value = '';
+        $('[data-tolls-fields]', form).innerHTML = '';
+        if (linkedHtml) { $('[data-tolls-text]', form).innerHTML = linkedHtml + (note ? ' <span class="text-amber-700">' + esc(note) + '</span>' : ''); } else if (note) { $('[data-tolls-text]', form).innerHTML = '<span class="text-amber-700">' + esc(note) + '</span>'; summary.hidden = false; } else { summary.hidden = true; }
+      }
+      $('[data-tolls-clear]', form)?.addEventListener('click', () => resetApplied());
+      removeBox?.addEventListener('change', () => { if (removeBox.checked) resetApplied(); });
+      round?.addEventListener('change', () => {
+        if (applied) writeFields();
+        if (routes) showStatus();
+      });
+    }
+  }
+
   // ---------- Bank name lookup (routing / SWIFT) ----------
   {
     const box = $('[data-bank-lookup]');

@@ -30,7 +30,9 @@
 <div class="mt-4 grid gap-3 sm:grid-cols-3">
     <div class="card card-body"><div class="text-xs text-slate-500">Trips</div><div class="text-2xl font-semibold">{{ $trips->count() }}</div></div>
     <div class="card card-body"><div class="text-xs text-slate-500">Business miles</div><div class="text-2xl font-semibold">{{ number_format($trips->sum(fn ($t) => $t->totalMiles()), 1) }}</div></div>
-    <div class="card card-body"><div class="text-xs text-slate-500">Deduction</div><div class="text-2xl font-semibold">@money($trips->sum('amount_cents'))</div></div>
+    <div class="card card-body"><div class="text-xs text-slate-500">Deduction</div><div class="text-2xl font-semibold">@money($trips->sum('amount_cents'))</div>
+        @php($tollTotal = $trips->sum(fn ($t) => $t->tollExpense && ! $t->tollExpense->voided_at ? $t->tollExpense->total_cents : 0))
+        @if ($tollTotal)<div class="text-xs text-slate-500">+ @money($tollTotal) linked tolls</div>@endif</div>
 </div>
 <div class="card mt-4 overflow-x-auto">
     <table class="tbl"><thead><tr><th>Date</th><th>Route</th><th>Purpose</th><th>Client / project</th><th class="num">Miles</th><th class="num">Rate</th><th class="num">Amount</th><th></th></tr></thead><tbody>
@@ -42,7 +44,8 @@
             <td class="text-sm">@if($t->client)<a href="{{ $bu }}/clients/{{ $t->client_id }}">{{ $t->client->display_name }}</a>@else<span class="text-slate-400">General</span>@endif @if($t->project)<br><a href="{{ $bu }}/projects/{{ $t->project_id }}" class="chip chip-blue">{{ $t->project->name }}</a>@endif</td>
             <td class="num">{{ $t->totalMiles() }}</td>
             <td class="num">{{ rtrim(rtrim(number_format($t->rate_millis / 10, 1), '0'), '.') }}¢</td>
-            <td class="num">@if($t->expense_id)<a href="{{ $bu }}/expenses/{{ $t->expense_id }}">@money($t->amount_cents)</a>@else @money($t->amount_cents) @endif</td>
+            <td class="num">@if($t->expense_id)<a href="{{ $bu }}/expenses/{{ $t->expense_id }}">@money($t->amount_cents)</a>@else @money($t->amount_cents) @endif
+                @if ($t->tollExpense && ! $t->tollExpense->voided_at)<div class="text-xs"><a href="{{ $bu }}/expenses/{{ $t->toll_expense_id }}" class="text-slate-500">+ @money($t->tollExpense->total_cents) tolls</a></div>@endif</td>
             <td class="text-right whitespace-nowrap">@if ($ctx->can('expenses.manage'))<a class="btn btn-ghost btn-sm" href="{{ $bu }}/mileage/{{ $t->id }}/edit">Edit</a>@endif</td>
         </tr>
     @empty

@@ -64,6 +64,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('public-token', fn (Request $r) => Limit::perMinute(20)->by($r->ip()));
         RateLimiter::for('public-write', fn (Request $r) => [Limit::perMinute(10)->by($r->ip()), Limit::perHour(60)->by($r->ip())]);
         RateLimiter::for('sensitive', fn (Request $r) => Limit::perMinute(20)->by(optional($r->session())->getId() ?? $r->ip()));
+        RateLimiter::for('lookup', fn (Request $r) => Limit::perMinute(90)->by(optional($r->session())->getId() ?? $r->ip()));
         RateLimiter::for('auth', fn (Request $r) => Limit::perMinute(20)->by($r->ip()));
 
         if ($this->app->environment('production')) {

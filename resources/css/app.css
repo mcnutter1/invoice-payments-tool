@@ -191,6 +191,14 @@
   .modal-head { @apply flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4; }
   .modal-body { @apply max-h-[70vh] overflow-y-auto px-5 py-5; }
   .modal-foot { @apply flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3; }
+  /* Address autocomplete (mileage From/To). */
+  .ac { @apply relative; }
+  .ac-list { @apply absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg; }
+  .ac-group { @apply px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-slate-400; }
+  .ac-opt { @apply flex cursor-pointer flex-col px-3 py-1.5 hover:bg-slate-50; }
+  .ac-opt[aria-selected="true"] { @apply bg-brand-50; }
+  .ac-label { @apply font-medium text-slate-800; }
+  .ac-detail { @apply truncate text-xs text-slate-500; }
 }
 
 /* Browsers without :has() show every payment panel instead of none. */

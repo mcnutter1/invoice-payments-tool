@@ -96,6 +96,10 @@ Route::middleware('central')->group(function () {
     Route::post('/platform/mileage-rates', [C\PlatformMileageController::class, 'store']);
     Route::post('/platform/mileage-rates/sync', [C\PlatformMileageController::class, 'sync'])->middleware('throttle:sensitive');
     Route::post('/platform/mileage-rates/{id}/delete', [C\PlatformMileageController::class, 'destroy'])->whereNumber('id');
+    Route::get('/platform/toll-rates', [C\PlatformTollController::class, 'index']);
+    Route::post('/platform/toll-rates', [C\PlatformTollController::class, 'store']);
+    Route::post('/platform/toll-rates/sync', [C\PlatformTollController::class, 'sync'])->middleware('throttle:sensitive');
+    Route::post('/platform/toll-rates/{id}/delete', [C\PlatformTollController::class, 'destroy'])->whereNumber('id');
     Route::get('/platform/tax-tables', [C\PlatformTaxTableController::class, 'index']);
     Route::post('/platform/tax-tables', [C\PlatformTaxTableController::class, 'import'])->middleware('central:fresh');
     Route::post('/platform/tax-tables/sync', [C\PlatformTaxTableController::class, 'sync'])->middleware('throttle:sensitive');
@@ -228,6 +232,8 @@ Route::middleware('central')->group(function () {
             Route::get('/projects/{id}/edit', [C\ProjectController::class, 'edit'])->whereNumber('id');
             Route::post('/projects/{id}', [C\ProjectController::class, 'update'])->whereNumber('id');
             Route::get('/mileage/new', [C\MileageController::class, 'create']);
+            Route::get('/mileage/places', [C\MileageController::class, 'places'])->middleware('throttle:lookup');
+            Route::get('/mileage/route', [C\MileageController::class, 'route'])->middleware('throttle:lookup');
             Route::post('/mileage', [C\MileageController::class, 'store']);
             Route::post('/mileage/reprice', [C\MileageController::class, 'reprice']);
             Route::get('/mileage/{id}/edit', [C\MileageController::class, 'edit'])->whereNumber('id');

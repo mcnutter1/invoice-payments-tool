@@ -13,3 +13,5 @@ Schedule::command('finance:backups-weekly')->weeklyOn(1, '15:00')->withoutOverla
 Schedule::command('finance:mileage-rates')->weeklyOn(2, '13:00')->withoutOverlapping(30);
 // IRS inflation adjustments usually publish in Oct–Nov and the SSA wage base in October.
 Schedule::command('finance:tax-tables')->weeklyOn(3, '13:00')->withoutOverlapping(30);
+// Toll authorities usually change prices in January or July and publish the schedule weeks ahead.
+Schedule::command('finance:toll-rates')->weeklyOn(4, '13:00')->withoutOverlapping(30);

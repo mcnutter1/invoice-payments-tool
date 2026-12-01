@@ -70,7 +70,7 @@ class ExpenseService
                 'tax_treatment' => $data['tax_treatment'] ?? null,
                 'notes' => $data['notes'] ?? null,
                 'receipt_document_id' => $data['receipt_document_id'] ?? null,
-                'possible_duplicate' => $dupe && ! in_array($data['source'] ?? 'manual', ['mileage', 'import'], true),
+                'possible_duplicate' => $dupe && ! in_array($data['source'] ?? 'manual', ['mileage', 'toll', 'import'], true),
                 'source' => $data['source'] ?? 'manual',
                 'import_batch_id' => $data['import_batch_id'] ?? null,
                 'external_id' => $data['external_id'] ?? null,

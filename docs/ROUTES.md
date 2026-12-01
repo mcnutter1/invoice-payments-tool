@@ -45,6 +45,8 @@ JSON interfaces: only `/health` and the invoice-editor autosave response (`X-Aut
 | GET | /b/{business}/expenses, /expenses/{id}, /expenses/{id}/receipt | central, business, perm:expenses.view |
 | GET/POST | /b/{business}/expenses/new, /expenses, /expenses/{id}/pay, /void, /receipt | central, business, perm:expenses.manage |
 | POST | /b/{business}/expenses/{id}/bill-client | central, business, perm:invoices.manage |
+| GET | /b/{business}/mileage/places, /mileage/route (JSON address search & driving routes with toll estimates) | central, business, perm:expenses.manage, throttle:lookup |
+| GET/POST | /platform/toll-rates, /platform/toll-rates/sync, /platform/toll-rates/{id}/delete | central, platform admin |
 | POST | /b/{business}/imports/{id}/undo | central, business, perm:banking.manage |
 | GET | /b/{business}/invoices, /invoices/{id}, /invoices/{id}/pdf, /invoices/{id}/documents/{version} | central, business, perm:invoices.view |
 | GET/POST | /b/{business}/invoices/new, /invoices, /invoices/{id}, /edit, /delete, /duplicate | central, business, perm:invoices.manage |

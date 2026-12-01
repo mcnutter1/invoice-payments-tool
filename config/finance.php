@@ -90,6 +90,19 @@ return [
         'timeout' => 4,
     ],
 
+    // Mileage address search and driving distance (OpenStreetMap: Photon geocoder + OSRM router; no API key).
+    // Toll prices are estimated from the facility table in config/tolls.php.
+    'routing' => [
+        'enabled' => (bool) env('FINANCE_ROUTING_ENABLED', true),
+        'geocoder_url' => rtrim((string) env('FINANCE_GEOCODER_URL', 'https://photon.komoot.io'), '/'),
+        'router_url' => rtrim((string) env('FINANCE_ROUTER_URL', 'https://router.project-osrm.org'), '/'),
+        'user_agent' => env('FINANCE_ROUTING_USER_AGENT', 'McNuttFinance/1.0 (mileage)'),
+        'timeout' => 6,
+        'cache_days' => 30,
+        // Default toll pricing in the toll modal: 'cash' (cash / toll-by-mail) or 'pass' (E-ZPass / transponder).
+        'toll_pass' => env('FINANCE_TOLL_PASS', 'cash'),
+    ],
+
     // Tax estimate parameters. Optional HTTPS JSON feed: {"tables": [{"jurisdiction": "NJ", "year": 2027, "data": {...}}]}.
     'tax' => [
         'feed_url' => env('FINANCE_TAX_FEED_URL', ''),
