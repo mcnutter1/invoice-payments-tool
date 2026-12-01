@@ -599,6 +599,21 @@
     });
   }
 
+  // Attestation preview follows the signer, title and insured fields.
+  {
+    const text = $('[data-attest-text]');
+    if (text) {
+      const form = text.closest('form');
+      const val = (n) => ($('[name="' + n + '"]', form)?.value || '').trim();
+      const update = () => {
+        text.textContent = text.dataset.attestText.replace(/\{name\}/g, val('signer_name') || '[name]')
+          .replace(/\{title\}/g, val('signer_title') ? ', ' + val('signer_title') : '').replace(/\{insured\}/g, val('insured_name') || '[insured]');
+        $$('[data-attest-name]', form).forEach((el) => { el.textContent = val('signer_name') || '[name]'; });
+      };
+      ['signer_name', 'signer_title', 'insured_name'].forEach((n) => $('[name="' + n + '"]', form)?.addEventListener('input', update));
+    }
+  }
+
   // Choosing a client project fills in its client.
   {
     $$('[data-project-select]').forEach((sel) => {

@@ -290,7 +290,7 @@ class EmailComposer
             'greeting' => 'Hello'.($client->display_name ? ' '.$client->display_name : '').',',
             'paragraphs' => array_values(array_filter([
                 $message,
-                $business->name().' has provided a signed certificate of insurance as evidence of its current coverage'.($policies ? ' ('.$policies.')' : '').'. You can download it as a PDF below.',
+                $business->name().' has provided a certificate of insurance, attested by '.($cert->data['attestation']['name'] ?? 'the business').', as evidence of its current coverage'.($policies ? ' ('.$policies.')' : '').'. You can download it as a PDF below.',
             ])),
             'highlight' => ['label' => 'Certificate', 'value' => $cert->number, 'sub' => 'Holder: '.$cert->holder_name],
             'buttons' => [['label' => 'Download certificate', 'url' => $url], ['label' => 'Verify authenticity', 'url' => $cert->verifyUrl()]],

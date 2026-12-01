@@ -23,14 +23,20 @@
             <dt>Insured</dt><dd>{{ $cert->data['insured']['name'] ?? $business->name() }}</dd>
             <dt>Certificate holder</dt><dd>{{ $cert->holder_name }}</dd>
             <dt>Producer</dt><dd>{{ $cert->data['producer']['name'] ?? '' }}@if (! empty($cert->data['producer']['phone'])) · {{ $cert->data['producer']['phone'] }}@endif @if (! empty($cert->data['producer']['email'])) · {{ $cert->data['producer']['email'] }}@endif</dd>
-            <dt>Signed by</dt><dd>{{ $cert->data['signer']['name'] ?? '' }}{{ ! empty($cert->data['signer']['title']) ? ', '.$cert->data['signer']['title'] : '' }}</dd>
+            @if ($att = $cert->data['attestation'] ?? null)
+                <dt>Attested by</dt><dd>{{ $att['name'] }}{{ $att['title'] ? ', '.$att['title'] : '' }} on {{ \Illuminate\Support\Carbon::parse($att['at'])->timezone($business->timezone)->format('F j, Y') }}
+                    <div class="mt-1 text-xs italic text-slate-600">“{{ $att['text'] }}”</div></dd>
+            @endif
+            @if ($ev = $cert->data['evidence'] ?? null)<dt>Supporting evidence</dt><dd>Carrier certificate from {{ $ev['producer'] ?: 'the producer' }}{{ ! empty($ev['date']) ? ' dated '.\Illuminate\Support\Carbon::parse($ev['date'])->format('M j, Y') : '' }} on file with the insured</dd>@endif
             @if ($cert->sha256)<dt>PDF fingerprint</dt><dd class="break-all font-mono text-xs">SHA-256 {{ $cert->sha256 }}</dd>@endif
         </dl>
         <div class="mt-4 overflow-x-auto rounded-lg border border-slate-200">
             <table class="tbl"><thead><tr><th>Coverage</th><th>Insurer</th><th>Policy</th><th>Period</th><th class="num">Limits</th></tr></thead><tbody>
             @foreach ($cert->data['policies'] ?? [] as $p)
                 <tr>
-                    <td>{{ $p['label'] }}</td>
+                    <td>{{ $p['label'] }}
+                        @php $terms = array_filter([! empty($p['retroactive_date']) ? 'Retro date '.$fmt($p['retroactive_date']) : null, isset($p['retention']) && $p['retention'] !== null ? 'Retention '.$money($p['retention']) : null, ! empty($p['insured_services']) ? $p['insured_services'] : null]); @endphp
+                        @if ($terms)<div class="text-xs text-slate-500">{{ implode(' · ', $terms) }}</div>@endif</td>
                     <td>{{ $p['insurer'] }}@if ($p['naic'])<div class="text-xs text-slate-500">NAIC {{ $p['naic'] }}</div>@endif</td>
                     <td class="font-mono text-sm">{{ $p['policy_number'] }}</td>
                     <td class="whitespace-nowrap">{{ $fmt($p['effective']) }} – {{ $fmt($p['expiration']) }}</td>

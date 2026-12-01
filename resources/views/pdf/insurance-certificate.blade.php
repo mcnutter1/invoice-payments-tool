@@ -5,6 +5,8 @@
     $letter = fn (array $p) => $insurers[mb_strtolower($p['insurer'].'|'.$p['naic'])]['letter'] ?? '';
     $issued = \Illuminate\Support\Carbon::parse($d['date']);
     $bases = \App\Services\Insurance\InsuranceService::BASES;
+    $att = $d['attestation'] ?? null;
+    $yn = fn ($v) => $v ? 'Y' : 'N';
 @endphp
 <!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
@@ -52,9 +54,10 @@
 </tr></table>
 
 <div class="notice">
-    This certificate is issued by the insured named below as a matter of information only. It summarizes insurance in force on the date issued and confers no rights upon the
-    certificate holder. It does not amend, extend or alter the coverage afforded by the policies listed, which remain subject to all of their terms, exclusions and conditions.
-    Limits shown may have been reduced by paid claims. To confirm coverage, contact the producer named below.
+    This certificate is issued by the insured named below as a matter of information only and is supported by the insured’s attestation below — it is not issued or signed by
+    the insurers or their authorized representatives. It confers no rights upon the certificate holder and does not amend, extend or alter the coverage afforded by the policies
+    listed, which remain subject to all of their terms, exclusions and conditions. Limits shown may have been reduced by paid claims. If the certificate holder is an additional insured
+    or subrogation is waived, the policy must be endorsed accordingly. To confirm coverage, contact the producer named below.
 </div>
 
 <table class="cols section"><tr>
@@ -64,6 +67,7 @@
         <div style="margin-top: 3px;">
             @if ($d['producer']['contact'])<span class="lab">Contact</span> {{ $d['producer']['contact'] }}<br>@endif
             @if ($d['producer']['phone'])<span class="lab">Phone</span> {{ $d['producer']['phone'] }}@endif
+            @if ($d['producer']['fax'] ?? null)&nbsp;&nbsp;<span class="lab">Fax</span> {{ $d['producer']['fax'] }}@endif
             @if ($d['producer']['email'])&nbsp;&nbsp;<span class="lab">Email</span> {{ $d['producer']['email'] }}@endif
         </div>
     </td>
@@ -84,12 +88,22 @@
 <div class="section">
     <div class="bar">COVERAGES</div>
     <table class="grid">
-        <tr><th style="width: 5%;" class="c">Ins.</th><th style="width: 27%;">Type of insurance</th><th style="width: 17%;">Policy number</th><th style="width: 10%;" class="c">Effective</th><th style="width: 10%;" class="c">Expiration</th><th>Limits</th></tr>
+        <tr><th style="width: 5%;" class="c">Ins.</th><th style="width: 25%;">Type of insurance</th><th style="width: 5%;" class="c">Addl insd</th><th style="width: 5%;" class="c">Subr wvd</th><th style="width: 14%;">Policy number</th><th style="width: 9%;" class="c">Effective</th><th style="width: 9%;" class="c">Expiration</th><th>Limits</th></tr>
         @foreach ($d['policies'] as $p)
             <tr>
                 <td class="c"><strong>{{ $letter($p) }}</strong></td>
                 <td><strong>{{ $p['label'] }}</strong>@if ($p['basis'])<br>{{ $bases[$p['basis']] ?? '' }}@endif
-                    @if ($p['notes'])<div class="note">{{ $p['notes'] }}</div>@endif</td>
+                    @if ($p['notes'])<div class="note">{{ $p['notes'] }}</div>@endif
+                    @php $terms = array_filter([
+                        ! empty($p['coverage_form']) ? 'Form: '.$p['coverage_form'] : null,
+                        ! empty($p['retroactive_date']) ? 'Retro date '.$date($p['retroactive_date']) : null,
+                        isset($p['retention']) && $p['retention'] !== null ? 'Retention '.$money($p['retention']) : null,
+                        ! empty($p['defense_within_limits']) ? 'Defense within limits' : null,
+                        ! empty($p['insured_services']) ? 'Services: '.$p['insured_services'] : null,
+                    ]); @endphp
+                    @if ($terms)<div class="note" style="font-style: normal;">{{ implode(' · ', $terms) }}</div>@endif</td>
+                <td class="c">{{ $yn($p['additional_insured'] ?? false) }}</td>
+                <td class="c">{{ $yn($p['subrogation_waived'] ?? false) }}</td>
                 <td class="mono">{{ $p['policy_number'] }}</td>
                 <td class="c">{{ $date($p['effective']) }}</td>
                 <td class="c">{{ $date($p['expiration']) }}</td>
@@ -113,22 +127,36 @@
         <div class="lab">Cancellation</div>
         <div style="margin-top: 2px; font-weight: bold; font-size: 8px;">{{ $d['cancellation'] }}</div>
     </td>
-</tr><tr>
-    <td class="cell" colspan="2">
-        <table><tr>
-            <td style="width: 55%;">
-                <div class="lab">Authorized representative of the insured</div>
-                <div class="sig">@if ($signature)<img class="sigimg" src="{{ $signature }}" alt="">@else<span class="typed">/s/ {{ $d['signer']['name'] }}</span>@endif</div>
-                <div>{{ $d['signer']['name'] }}{{ $d['signer']['title'] ? ', '.$d['signer']['title'] : '' }} · {{ $d['insured']['name'] }}</div>
-            </td>
-            <td style="width: 45%;">
-                <div class="lab">Signed &amp; dated</div>
-                <div class="val">{{ $issued->format('F j, Y') }}</div>
-                <div style="margin-top: 3px;">Signed electronically on behalf of the insured when this certificate was issued.</div>
-            </td>
-        </tr></table>
-    </td>
 </tr></table>
+
+<div class="section">
+    <div class="bar">ATTESTATION OF THE INSURED</div>
+    <table class="cols"><tr><td class="cell" style="border-top: none;" colspan="2">
+        @if ($att)
+            <div style="font-size: 8.8px; text-align: justify;">{{ $att['text'] }}</div>
+            <table style="margin-top: 6px;"><tr>
+                <td style="width: 55%;">
+                    <div class="sig">@if ($signature)<img class="sigimg" src="{{ $signature }}" alt="">@else<span class="typed">/s/ {{ $att['name'] }}</span>@endif</div>
+                    <div style="border-top: 1px solid #222; padding-top: 2px;"><strong>{{ $att['name'] }}</strong>{{ $att['title'] ? ', '.$att['title'] : '' }} · {{ $d['insured']['name'] }}</div>
+                </td>
+                <td style="width: 45%; padding-left: 12px;">
+                    <div class="lab">Attested</div>
+                    <div class="val">{{ \Illuminate\Support\Carbon::parse($att['at'])->timezone($b->timezone ?: 'America/New_York')->format('F j, Y') }}</div>
+                    <div style="margin-top: 2px;">Electronically by {{ $att['email'] }}.<br>Certificate issued and dated {{ $issued->format('F j, Y') }}.</div>
+                </td>
+            </tr></table>
+        @else
+            <div class="val" style="color: #b91c1c;"><strong>Not yet attested.</strong> {{ $preview ? 'Confirm the attestation in your insurance settings before issuing certificates.' : '' }}</div>
+        @endif
+        @php $decs = collect($d['policies'])->filter(fn ($p) => ! empty($p['declarations']['issued']) || ! empty($p['declarations']['sha256']))->unique('policy_number'); @endphp
+        @if ($decs->isNotEmpty())
+            <div class="note" style="margin-top: 5px; font-style: normal;">Policy declarations on file: @foreach ($decs as $p){{ $loop->first ? '' : '; ' }}{{ $p['policy_number'] }}{{ ! empty($p['declarations']['issued']) ? ' issued '.$date($p['declarations']['issued']) : '' }}{{ ! empty($p['declarations']['sha256']) ? ' (SHA-256 '.substr($p['declarations']['sha256'], 0, 16).'…)' : '' }}@endforeach, available from the insured on request.</div>
+        @endif
+        @if (! empty($d['evidence']))
+            <div class="note" style="margin-top: 5px; font-style: normal;">Supporting evidence on file: certificate of liability insurance issued by {{ $d['evidence']['producer'] ?: 'the producer' }}{{ ! empty($d['evidence']['date']) ? ' dated '.$date($d['evidence']['date']) : '' }}{{ ! empty($d['evidence']['sha256']) ? ' (SHA-256 '.substr($d['evidence']['sha256'], 0, 16).'…)' : '' }}, available from the insured on request.</div>
+        @endif
+    </td></tr></table>
+</div>
 
 <div class="foot">
     <strong>Verify this certificate:</strong> <span class="mono">{{ $preview ? url('/verify/coi/…') : $c->verifyUrl() }}</span> · code <span class="mono">{{ $c->verify_code }}</span>.

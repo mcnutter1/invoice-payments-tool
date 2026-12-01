@@ -74,6 +74,9 @@ JSON interfaces: only `/health` and the invoice-editor autosave response (`X-Aut
 | POST | /b/{business}/settings/payments | central, business, perm:business.manage, central:fresh |
 | GET | /b/{business}/settings/insurance | central, business, perm:business.view |
 | POST | /b/{business}/settings/insurance (central:fresh); GET /settings/insurance/preview | central, business, perm:business.manage |
+| POST | /b/{business}/settings/insurance/import (read a carrier ACORD 25 certificate or policy declarations PDF into the form; stores it as evidence) | central, business, perm:business.manage, throttle:sensitive |
+| GET | /b/{business}/settings/insurance/evidence (carrier certificate on file) | central, business, perm:business.view |
+| GET | /b/{business}/settings/insurance/declarations/{doc} (a policy's declarations PDF on file) | central, business, perm:business.view |
 | POST | /b/{business}/clients/{id}/coi (email), /clients/{id}/coi/issue (download); GET /insurance-certificates/{id}; POST /insurance-certificates/{id}/void | central, business, perm:invoices.send |
 | GET | /b/{business}/settings/members | central, business, perm:members.manage |
 | POST | /b/{business}/settings/members/invite, /{id}/approve, /{id}/remove, /{id}/roles | central, business, perm:members.manage, central:fresh |

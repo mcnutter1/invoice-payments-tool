@@ -177,7 +177,7 @@
             @if ($coiMissing)
                 <p class="text-slate-600">Add your agency and policies once in <a href="{{ $bu }}/settings/insurance">Settings → Insurance certificate</a>. Still needed: {{ implode(', ', $coiMissing) }}.</p>
             @else
-                <p class="text-slate-600">Certifies: {{ collect($coi->currentPolicies($biz))->map(fn ($p) => $p['label'].' ('.$p['policy_number'].')')->implode(', ') }}. Signed and dated automatically.</p>
+                <p class="text-slate-600">Certifies: {{ collect($coi->currentPolicies($biz))->map(fn ($p) => $p['label'].' ('.$p['policy_number'].')')->implode(', ') }}. Dated automatically and carries {{ $coi->attestation($biz)['name'] ?? 'your' }}’s attestation.</p>
                 <form method="post" action="{{ $bu }}/clients/{{ $client->id }}/coi" class="space-y-2">@csrf
                     <input type="hidden" name="_doc" value="coi">
                     <div class="grid gap-2 sm:grid-cols-2">

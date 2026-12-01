@@ -365,6 +365,8 @@ Route::middleware('central')->group(function () {
         Route::get('/settings', [C\SettingsController::class, 'index'])->middleware('perm:business.view');
         Route::get('/settings/logo', [C\SettingsController::class, 'logo'])->middleware('perm:business.view');
         Route::get('/settings/insurance', [C\InsuranceController::class, 'edit'])->middleware('perm:business.view');
+        Route::get('/settings/insurance/evidence', [C\InsuranceController::class, 'evidence'])->middleware('perm:business.view');
+        Route::get('/settings/insurance/declarations/{doc}', [C\InsuranceController::class, 'declarations'])->whereNumber('doc')->middleware('perm:business.view');
         Route::middleware('perm:business.manage')->group(function () {
             Route::post('/settings/profile', [C\SettingsController::class, 'updateProfile']);
             Route::post('/settings/reminders', [C\SettingsController::class, 'updateReminders']);
@@ -372,6 +374,7 @@ Route::middleware('central')->group(function () {
             Route::get('/settings/w9/preview', [C\W9Controller::class, 'preview']);
             Route::post('/settings/insurance', [C\InsuranceController::class, 'update'])->middleware('central:fresh');
             Route::get('/settings/insurance/preview', [C\InsuranceController::class, 'preview']);
+            Route::post('/settings/insurance/import', [C\InsuranceController::class, 'import'])->middleware('throttle:sensitive');
             Route::post('/settings/branding', [C\SettingsController::class, 'updateBranding']);
             Route::post('/settings/payments', [C\SettingsController::class, 'updatePayments'])->middleware('central:fresh');
             Route::post('/settings/stripe', [C\SettingsController::class, 'updateStripe'])->middleware(['central:fresh', 'throttle:sensitive']);

@@ -41,6 +41,9 @@ class InsuranceService
 
     public const DEFAULT_CANCELLATION = 'Should any of the policies described above be cancelled before their expiration date, notice will be delivered in accordance with the policy provisions.';
 
+    /** What the business signer attests. Placeholders: {name} {title} {insured}. */
+    public const ATTESTATION = 'I, {name}{title}, attest on behalf of {insured} that the insurance policies described in this certificate have been issued to {insured}, are valid and in force for the policy periods shown, and that the coverages and limits shown are accurate as of the date of this attestation. This attestation is made by the insured, not by the insurers or their authorized representatives.';
+
     public function __construct(
         private readonly PdfRenderer $pdf,
         private readonly PublicLinkService $links,
@@ -54,11 +57,13 @@ class InsuranceService
         $s = array_merge([
             'insured_name' => $b->legal_name ?: $b->name(),
             'insured_address' => implode("\n", $b->addressLines()),
-            'producer_name' => '', 'producer_address' => '', 'producer_phone' => '', 'producer_email' => '', 'producer_contact' => '',
+            'producer_name' => '', 'producer_address' => '', 'producer_phone' => '', 'producer_fax' => '', 'producer_email' => '', 'producer_contact' => '',
             'policies' => [],
             'description' => '',
             'cancellation' => self::DEFAULT_CANCELLATION,
-            'signer_name' => '', 'signer_title' => '', 'signer_membership_id' => null,
+            'signer_name' => '', 'signer_title' => '',
+            'attestation' => null, // {user_id, membership_id, name, title, email, at, hash}
+            'evidence' => null,    // carrier certificate on file: {document_id, date, producer, uploaded_at}
             'link_ttl_days' => 30, 'max_downloads' => 10, 'allow_client_requests' => true,
         ], (array) ($b->insurance_settings ?? []));
         $s['policies'] = array_values(array_map([$this, 'normalizePolicy'], (array) $s['policies']));
@@ -84,7 +89,79 @@ class InsuranceService
             'basis' => array_key_exists((string) ($p['basis'] ?? ''), self::BASES) ? (string) ($p['basis'] ?? '') : '',
             'effective' => $p['effective'] ?? null, 'expiration' => $p['expiration'] ?? null,
             'limits' => $limits, 'notes' => trim((string) ($p['notes'] ?? '')),
+            'additional_insured' => ! empty($p['additional_insured']), 'subrogation_waived' => ! empty($p['subrogation_waived']),
+            // Declarations-page details. Premium stays internal and is never printed on certificates.
+            'coverage_form' => trim((string) ($p['coverage_form'] ?? '')),
+            'retroactive_date' => ($p['retroactive_date'] ?? null) ?: null,
+            'insured_services' => trim((string) ($p['insured_services'] ?? '')),
+            'retention' => is_numeric($p['retention'] ?? null) ? (int) $p['retention'] : null,
+            'defense_within_limits' => ! empty($p['defense_within_limits']),
+            'premium' => is_numeric($p['premium'] ?? null) ? (int) $p['premium'] : null,
+            'declarations' => $this->normalizeDeclarations($p['declarations'] ?? null),
         ];
+    }
+
+    /** The carrier declarations page behind a policy: the stored PDF plus what was read from it. */
+    public function normalizeDeclarations(mixed $d): ?array
+    {
+        if (is_string($d)) $d = json_decode($d, true);
+        if (! is_array($d) || ! $d) return null;
+        $str = fn ($v, int $max = 200) => mb_substr(trim((string) $v), 0, $max);
+        $cents = fn ($v) => is_numeric($v) ? (int) $v : null;
+
+        return [
+            'document_id' => is_numeric($d['document_id'] ?? null) ? (int) $d['document_id'] : null,
+            'issued' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($d['issued'] ?? '')) ? $d['issued'] : null,
+            'name' => $str($d['name'] ?? ''), 'sha256' => preg_match('/^[a-f0-9]{64}$/', (string) ($d['sha256'] ?? '')) ? $d['sha256'] : null,
+            'uploaded_at' => $str($d['uploaded_at'] ?? '', 40) ?: null,
+            'renewal_of' => $str($d['renewal_of'] ?? '', 60),
+            'cancellation_penalty' => $str($d['cancellation_penalty'] ?? '', 20),
+            'forms' => array_slice(array_values(array_filter(array_map(fn ($f) => is_array($f) ? ['code' => $str($f['code'] ?? '', 40), 'title' => $str($f['title'] ?? '')] : null,
+                (array) ($d['forms'] ?? [])), fn ($f) => $f && $f['code'] !== '')), 0, 60),
+            'sub_limits' => array_slice(array_values(array_filter(array_map(fn ($l) => is_array($l) ? ['label' => $str($l['label'] ?? '', 120), 'amount' => $cents($l['amount'] ?? null), 'note' => $str($l['note'] ?? '', 120)] : null,
+                (array) ($d['sub_limits'] ?? [])), fn ($l) => $l && $l['label'] !== '')), 0, 20),
+            'erp' => array_slice(array_values(array_filter(array_map(fn ($e) => is_array($e) ? ['term' => $str($e['term'] ?? '', 40), 'percent' => is_numeric($e['percent'] ?? null) ? (float) $e['percent'] : null] : null,
+                (array) ($d['erp'] ?? [])), fn ($e) => $e && $e['term'] !== '')), 0, 10),
+        ];
+    }
+
+    /** The policy as printed on a certificate (no premium, no internal document ids). */
+    public function certifiedPolicy(array $p): array
+    {
+        $p = $this->normalizePolicy($p);
+        $dec = $p['declarations'];
+        unset($p['premium']);
+        $p['declarations'] = $dec ? ['issued' => $dec['issued'], 'sha256' => $dec['sha256']] : null;
+
+        return $p;
+    }
+
+    /** Fingerprint of everything the signer attests to; any change requires a new attestation. */
+    public function attestedHash(array $s): string
+    {
+        // Declarations details only count once filled in, so attestations made before they existed stay valid.
+        $policies = array_map(function ($p) {
+            $p = $this->normalizePolicy($p);
+
+            return array_intersect_key($p, array_flip(['type', 'label', 'insurer', 'naic', 'policy_number', 'basis', 'effective', 'expiration', 'limits', 'additional_insured', 'subrogation_waived']))
+                + array_filter(array_intersect_key($p, array_flip(['retroactive_date', 'retention', 'insured_services', 'defense_within_limits'])));
+        }, (array) $s['policies']);
+
+        return hash('sha256', json_encode([trim((string) $s['insured_name']), trim((string) $s['signer_name']), trim((string) $s['signer_title']), $policies]));
+    }
+
+    /** The current attestation if it still covers the saved details. */
+    public function attestation(Business $b): ?array
+    {
+        $s = $this->settings($b);
+        $a = $s['attestation'];
+
+        return $a && ($a['hash'] ?? null) === $this->attestedHash($s) ? $a : null;
+    }
+
+    public function attestationText(array $s): string
+    {
+        return strtr(self::ATTESTATION, ['{name}' => trim((string) $s['signer_name']) ?: '[name]', '{title}' => trim((string) $s['signer_title']) ? ', '.trim((string) $s['signer_title']) : '', '{insured}' => trim((string) $s['insured_name']) ?: '[insured]']);
     }
 
     /** Policies in force on $date (effective ≤ date < expiration). */
@@ -105,7 +182,9 @@ class InsuranceService
             trim((string) $s['insured_name']) === '' ? 'Insured name' : null,
             trim((string) $s['producer_name']) === '' ? 'Insurance agency / producer' : null,
             ! $s['policies'] ? 'At least one policy' : (! $this->currentPolicies($b) ? 'A policy that is currently in force (check the effective and expiration dates)' : null),
-            trim((string) $s['signer_name']) === '' ? 'Authorized representative' : null,
+            trim((string) $s['signer_name']) === '' ? 'Attesting signer' : null,
+            trim((string) $s['signer_name']) !== '' && ! $this->attestation($b)
+                ? ($s['attestation'] ? 'A new attestation (the policies or signer changed since the last one)' : 'Attestation that the policies are valid and in force') : null,
         ]));
     }
 
@@ -172,11 +251,13 @@ class InsuranceService
         return [
             'date' => $date->toDateString(),
             'insured' => ['name' => $s['insured_name'], 'address' => $s['insured_address']],
-            'producer' => ['name' => $s['producer_name'], 'address' => $s['producer_address'], 'phone' => $s['producer_phone'], 'email' => $s['producer_email'], 'contact' => $s['producer_contact']],
-            'policies' => $policies,
+            'producer' => ['name' => $s['producer_name'], 'address' => $s['producer_address'], 'phone' => $s['producer_phone'], 'fax' => $s['producer_fax'], 'email' => $s['producer_email'], 'contact' => $s['producer_contact']],
+            'policies' => array_map([$this, 'certifiedPolicy'], $policies),
             'description' => trim($s['description'].($remarks !== '' ? "\n\n".$remarks : '')),
             'cancellation' => $s['cancellation'],
-            'signer' => ['name' => $s['signer_name'], 'title' => $s['signer_title'], 'membership_id' => $s['signer_membership_id']],
+            'signer' => ['name' => $s['signer_name'], 'title' => $s['signer_title']],
+            'attestation' => ($a = $this->attestation($b)) ? $a + ['text' => $this->attestationText($s)] : null,
+            'evidence' => $s['evidence'] ? array_intersect_key($s['evidence'], array_flip(['date', 'producer', 'sha256'])) : null,
         ];
     }
 
@@ -185,7 +266,7 @@ class InsuranceService
     {
         $d = $cert->data;
         $signature = null;
-        if ($mid = $d['signer']['membership_id'] ?? null) {
+        if ($mid = $d['attestation']['membership_id'] ?? null) {
             $m = Membership::where('business_id', $b->id)->where('status', 'active')->find($mid);
             if ($m?->signature_document_id) $signature = $this->docs->dataUri(PrivateDocument::where('business_id', $b->id)->find($m->signature_document_id));
         }
