@@ -571,6 +571,34 @@
     });
   }
 
+  // Repeating blocks: [data-repeater] with <template data-repeater-template> (rows use __I__), [data-repeater-add],
+  // and [data-repeater-remove] inside each [data-repeater-item]. [data-limit-presets] suggests limit labels per coverage type.
+  {
+    $$('[data-repeater]').forEach((root) => {
+      const tpl = $('template[data-repeater-template]', root);
+      const list = $('[data-repeater-list]', root);
+      if (!tpl || !list) return;
+      const presets = JSON.parse(root.dataset.limitPresets || '{}');
+      let next = Date.now() % 1000000;
+      const suggest = (item, type) => {
+        const labels = $$('[data-limit-label]', item);
+        // Only fill labels that are empty or were filled in by a previous suggestion.
+        if (labels.some((l) => l.value.trim() && !l.dataset.auto)) return;
+        labels.forEach((l, i) => { const v = (presets[type] || [])[i] || ''; l.value = v; if (v) l.dataset.auto = '1'; else delete l.dataset.auto; });
+      };
+      root.addEventListener('input', (e) => { if (e.target.matches('[data-limit-label]')) delete e.target.dataset.auto; });
+      $('[data-repeater-add]', root)?.addEventListener('click', () => {
+        list.insertAdjacentHTML('beforeend', tpl.innerHTML.replace(/__I__/g, String(next++)));
+        const item = list.lastElementChild;
+        const type = $('[data-coverage-type]', item);
+        if (type) suggest(item, type.value);
+        $('input, select', item)?.focus();
+      });
+      root.addEventListener('click', (e) => { const rm = e.target.closest('[data-repeater-remove]'); if (rm) rm.closest('[data-repeater-item]').remove(); });
+      root.addEventListener('change', (e) => { if (e.target.matches('[data-coverage-type]')) suggest(e.target.closest('[data-repeater-item]'), e.target.value); });
+    });
+  }
+
   // Choosing a client project fills in its client.
   {
     $$('[data-project-select]').forEach((sel) => {

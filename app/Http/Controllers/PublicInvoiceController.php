@@ -111,6 +111,7 @@ class PublicInvoiceController extends Controller
             'reviewing' => (bool) $suppressed,
             'openReport' => $request->boolean('report'),
             'w9Available' => $invoice->status === 'issued' && ($w9 = app(\App\Services\Tax\W9Service::class))->settings($business)['allow_client_requests'] && $w9->ready($business),
+            'coiAvailable' => $invoice->status === 'issued' && ($coi = app(\App\Services\Insurance\InsuranceService::class))->settings($business)['allow_client_requests'] && $coi->ready($business),
         ]);
     }
 

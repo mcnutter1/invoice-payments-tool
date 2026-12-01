@@ -63,6 +63,11 @@ Route::middleware(['public.doc', 'throttle:public'])->group(function () {
     Route::post('/i/v/{ulid}/w9/download', [C\PublicW9Controller::class, 'downloadFromInvoice'])->middleware('throttle:public-write');
     Route::get('/w9/{token}', [C\PublicW9Controller::class, 'show'])->middleware('throttle:public-token')->where('token', '[A-Za-z0-9_-]{40,64}');
     Route::post('/w9/{token}', [C\PublicW9Controller::class, 'download'])->middleware('throttle:public-write')->where('token', '[A-Za-z0-9_-]{40,64}');
+    Route::post('/i/v/{ulid}/coi', [C\PublicInsuranceController::class, 'requestFromInvoice'])->middleware('throttle:public-write');
+    Route::post('/i/v/{ulid}/coi/download', [C\PublicInsuranceController::class, 'downloadFromInvoice'])->middleware('throttle:public-write');
+    Route::get('/coi/{token}', [C\PublicInsuranceController::class, 'show'])->middleware('throttle:public-token')->where('token', '[A-Za-z0-9_-]{40,64}');
+    Route::post('/coi/{token}', [C\PublicInsuranceController::class, 'download'])->middleware('throttle:public-write')->where('token', '[A-Za-z0-9_-]{40,64}');
+    Route::get('/verify/coi/{code}', [C\PublicInsuranceController::class, 'verify'])->middleware('throttle:public-token')->where('code', '[A-Za-z0-9-]{6,32}');
 
     Route::get('/c/{token}', [C\PublicContractController::class, 'exchange'])->middleware('throttle:public-token')->where('token', '[A-Za-z0-9_-]{40,64}');
     Route::get('/c/r/{recipient}', [C\PublicContractController::class, 'show'])->whereNumber('recipient');
@@ -169,6 +174,10 @@ Route::middleware('central')->group(function () {
             Route::post('/invoices/{id}/auto-reminders', [C\InvoiceController::class, 'toggleReminders']);
             Route::post('/clients/{id}/w9', [C\W9Controller::class, 'send'])->whereNumber('id')->middleware('throttle:sensitive');
             Route::get('/clients/{id}/w9', [C\W9Controller::class, 'download'])->whereNumber('id');
+            Route::post('/clients/{id}/coi', [C\InsuranceController::class, 'send'])->whereNumber('id')->middleware('throttle:sensitive');
+            Route::post('/clients/{id}/coi/issue', [C\InsuranceController::class, 'issue'])->whereNumber('id')->middleware('throttle:sensitive');
+            Route::get('/insurance-certificates/{id}', [C\InsuranceController::class, 'download'])->whereNumber('id');
+            Route::post('/insurance-certificates/{id}/void', [C\InsuranceController::class, 'void'])->whereNumber('id');
             Route::post('/invoices/bulk-send', [C\InvoiceController::class, 'bulkSend'])->middleware('throttle:sensitive');
             Route::post('/outbox/{id}/resend', [C\InvoiceController::class, 'resendReviewed']);
         });
@@ -355,11 +364,14 @@ Route::middleware('central')->group(function () {
         // Settings
         Route::get('/settings', [C\SettingsController::class, 'index'])->middleware('perm:business.view');
         Route::get('/settings/logo', [C\SettingsController::class, 'logo'])->middleware('perm:business.view');
+        Route::get('/settings/insurance', [C\InsuranceController::class, 'edit'])->middleware('perm:business.view');
         Route::middleware('perm:business.manage')->group(function () {
             Route::post('/settings/profile', [C\SettingsController::class, 'updateProfile']);
             Route::post('/settings/reminders', [C\SettingsController::class, 'updateReminders']);
             Route::post('/settings/w9', [C\W9Controller::class, 'update'])->middleware('central:fresh');
             Route::get('/settings/w9/preview', [C\W9Controller::class, 'preview']);
+            Route::post('/settings/insurance', [C\InsuranceController::class, 'update'])->middleware('central:fresh');
+            Route::get('/settings/insurance/preview', [C\InsuranceController::class, 'preview']);
             Route::post('/settings/branding', [C\SettingsController::class, 'updateBranding']);
             Route::post('/settings/payments', [C\SettingsController::class, 'updatePayments'])->middleware('central:fresh');
             Route::post('/settings/stripe', [C\SettingsController::class, 'updateStripe'])->middleware(['central:fresh', 'throttle:sensitive']);

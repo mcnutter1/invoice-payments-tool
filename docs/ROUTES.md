@@ -72,6 +72,9 @@ JSON interfaces: only `/health` and the invoice-editor autosave response (`X-Aut
 | GET | /b/{business}/settings, /settings/logo | central, business, perm:business.view |
 | POST | /b/{business}/settings/profile, /branding, /email, /email/test; GET /settings/preview-pdf | central, business, perm:business.manage |
 | POST | /b/{business}/settings/payments | central, business, perm:business.manage, central:fresh |
+| GET | /b/{business}/settings/insurance | central, business, perm:business.view |
+| POST | /b/{business}/settings/insurance (central:fresh); GET /settings/insurance/preview | central, business, perm:business.manage |
+| POST | /b/{business}/clients/{id}/coi (email), /clients/{id}/coi/issue (download); GET /insurance-certificates/{id}; POST /insurance-certificates/{id}/void | central, business, perm:invoices.send |
 | GET | /b/{business}/settings/members | central, business, perm:members.manage |
 | POST | /b/{business}/settings/members/invite, /{id}/approve, /{id}/remove, /{id}/roles | central, business, perm:members.manage, central:fresh |
 | POST | /b/{business}/settings/invitations/{id}/revoke | central, business, perm:members.manage |
@@ -85,6 +88,9 @@ JSON interfaces: only `/health` and the invoice-editor autosave response (`X-Aut
 | GET | /i/{token} | public.doc, throttle:public, throttle:public-token |
 | GET | /i/v/{ulid}, /pdf, /remittance, /agreement, /agreement/certificate | public.doc, throttle:public (+ session grant from /i/{token}) |
 | POST | /i/v/{ulid}/report-payment | public.doc, throttle:public-write (+ grant with report_payment) |
+| POST | /i/v/{ulid}/coi, /i/v/{ulid}/coi/download | throttle:public-write (+ invoice grant; client requests enabled) |
+| GET/POST | /coi/{token} (landing / download of the stored certificate PDF) | throttle:public-token / public-write; purpose `coi`, expiring, max uses |
+| GET | /verify/coi/{code} (public certificate verification) | throttle:public-token |
 | GET | /c/{token} | public.doc, throttle:public, throttle:public-token |
 | GET | /c/r/{recipient}, /document, /signed, /certificate, /consent | public.doc, throttle:public (+ recipient-specific grant) |
 | POST | /c/r/{recipient}/code, /verify, /sign, /decline | public.doc, throttle:public-write (+ contract_sign grant with sign action, CSRF) |

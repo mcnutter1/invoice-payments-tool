@@ -11,7 +11,15 @@
         @if ($ctx->can('payments.record'))<a class="btn" href="{{ $bu }}/payments/new?client={{ $client->id }}">Receive payment</a>@endif
         @if ($ctx->can('contracts.manage'))<a class="btn" href="{{ $bu }}/contracts/new?client={{ $client->id }}">New contract</a>@endif
         @if ($ctx->can('invoices.view'))<a class="btn" href="{{ $bu }}/clients/{{ $client->id }}/statement">Statement</a>@endif
-        @if ($ctx->can('invoices.send'))<a class="btn" href="?w9=1#w9">Send W-9</a>@endif
+        @if ($ctx->can('invoices.send'))
+            <details class="relative" data-menu>
+                <summary class="btn list-none" aria-label="Send documents">Send documents <span aria-hidden="true">▾</span></summary>
+                <div class="menu right-0">
+                    <a href="?w9=1#w9">Form W-9 <span class="block text-xs text-slate-500">Taxpayer information</span></a>
+                    <a href="?coi=1#coi">Certificate of insurance <span class="block text-xs text-slate-500">Evidence of coverage</span></a>
+                </div>
+            </details>
+        @endif
         @if ($ctx->can('clients.manage'))
             <a class="btn" href="{{ $bu }}/clients/{{ $client->id }}/edit">Edit</a>
             <form method="post" action="{{ $bu }}/clients/{{ $client->id }}/archive">@csrf<button class="btn btn-ghost">{{ $client->status === 'archived' ? 'Restore' : 'Archive' }}</button></form>
@@ -150,12 +158,61 @@
                     @foreach ($client->recipientOptions() as $opt)
                         <label class="flex items-center gap-2"><input class="check" type="checkbox" name="recipient_emails[]" value="{{ $opt['email'] }}" @checked($opt['billing'])> {{ $opt['email'] }} <span class="text-xs text-slate-500">{{ $opt['label'] }}</span></label>
                     @endforeach
-                    <div><label class="label" for="w9-to">Other recipients</label><input class="input" id="w9-to" name="recipients" placeholder="ap@client.com" value="{{ old('recipients') }}">
+                    <div><label class="label" for="w9-to">Other recipients</label><input class="input" id="w9-to" name="recipients" placeholder="ap@client.com" value="{{ old('_doc') === 'coi' ? '' : old('recipients') }}">
                         @error('recipients')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror</div>
                     <div><label class="label" for="w9-msg">Message (optional)</label><textarea class="input" id="w9-msg" name="message" rows="2">{{ old('message') }}</textarea></div>
                     <div class="flex flex-wrap gap-2"><button class="btn btn-primary">Email W-9</button><a class="btn" href="{{ $bu }}/clients/{{ $client->id }}/w9">Download PDF</a></div>
                     <p class="hint">Clients get a private link that expires in {{ $w9->settings($biz)['link_ttl_days'] }} days and allows {{ $w9->settings($biz)['max_downloads'] }} downloads. The PDF is generated on demand and never stored.</p>
                 </form>
+            @endif
+            </div>
+        </details>
+        @php
+            $coi = app(\App\Services\Insurance\InsuranceService::class); $coiMissing = $coi->missing($biz); $coiHolder = $coi::holderFor($client);
+            $coiIssued = \App\Models\InsuranceCertificate::where('business_id', $biz->id)->where('client_id', $client->id)->latest('id')->limit(10)->get();
+        @endphp
+        <details id="coi" class="card scroll-mt-4" @if($errors->has('coi_recipients') || old('_doc') === 'coi' || request('coi')) open @endif>
+            <summary class="card-head cursor-pointer list-none"><h2>Send certificate of insurance</h2><span class="text-xs text-slate-500">{{ $coiMissing ? 'Set up needed' : ($coiIssued->isNotEmpty() ? $coiIssued->count().' issued' : 'Show') }}</span></summary>
+            <div class="card-body space-y-3 text-sm">
+            @if ($coiMissing)
+                <p class="text-slate-600">Add your agency and policies once in <a href="{{ $bu }}/settings/insurance">Settings → Insurance certificate</a>. Still needed: {{ implode(', ', $coiMissing) }}.</p>
+            @else
+                <p class="text-slate-600">Certifies: {{ collect($coi->currentPolicies($biz))->map(fn ($p) => $p['label'].' ('.$p['policy_number'].')')->implode(', ') }}. Signed and dated automatically.</p>
+                <form method="post" action="{{ $bu }}/clients/{{ $client->id }}/coi" class="space-y-2">@csrf
+                    <input type="hidden" name="_doc" value="coi">
+                    <div class="grid gap-2 sm:grid-cols-2">
+                        <div><label class="label" for="coi-holder">Certificate holder</label><input class="input" id="coi-holder" name="holder_name" maxlength="200" value="{{ old('holder_name', $coiHolder['name']) }}"></div>
+                        <div><label class="label" for="coi-addr">Holder address</label><textarea class="input" id="coi-addr" name="holder_address" rows="2" maxlength="400">{{ old('holder_address', implode("\n", $coiHolder['address'])) }}</textarea></div>
+                    </div>
+                    <div><label class="label" for="coi-remarks">Remarks for this holder <span class="font-normal text-slate-500">(optional)</span></label><input class="input" id="coi-remarks" name="remarks" maxlength="1000" value="{{ old('remarks') }}" placeholder="e.g. Re: Master Services Agreement dated Jan 5, 2027"></div>
+                    @foreach ($client->recipientOptions() as $opt)
+                        <label class="flex items-center gap-2"><input class="check" type="checkbox" name="recipient_emails[]" value="{{ $opt['email'] }}" @checked($opt['billing'])> {{ $opt['email'] }} <span class="text-xs text-slate-500">{{ $opt['label'] }}</span></label>
+                    @endforeach
+                    <div><label class="label" for="coi-to">Other recipients</label><input class="input" id="coi-to" name="recipients" placeholder="vendor-compliance@client.com" value="{{ old('_doc') === 'coi' ? old('recipients') : '' }}">
+                        @error('coi_recipients')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror</div>
+                    <div><label class="label" for="coi-msg">Message (optional)</label><textarea class="input" id="coi-msg" name="message" rows="2">{{ old('_doc') === 'coi' ? old('message') : '' }}</textarea></div>
+                    <div class="flex flex-wrap gap-2"><button class="btn btn-primary">Email certificate</button><button class="btn" formaction="{{ $bu }}/clients/{{ $client->id }}/coi/issue">Issue &amp; download PDF</button></div>
+                    <p class="hint">Each certificate gets its own number and verification link and is kept exactly as issued. Email links expire in {{ $coi->settings($biz)['link_ttl_days'] }} days.</p>
+                </form>
+            @endif
+            @if ($coiIssued->isNotEmpty())
+                <table class="tbl mt-2"><thead><tr><th>Certificate</th><th>Issued</th><th>Holder</th><th></th></tr></thead><tbody>
+                @foreach ($coiIssued as $c)
+                    <tr>
+                        <td class="font-mono">{{ $c->number }} @if ($c->voided_at)<span class="chip chip-red">Voided</span>@endif</td>
+                        <td class="whitespace-nowrap">{{ $c->issued_at->timezone($biz->timezone)->format('M j, Y') }}</td>
+                        <td>{{ $c->holder_name }}</td>
+                        <td class="whitespace-nowrap text-right">
+                            <a class="btn btn-ghost btn-sm" href="{{ $bu }}/insurance-certificates/{{ $c->id }}">PDF</a>
+                            <a class="btn btn-ghost btn-sm" href="{{ $c->verifyUrl() }}" target="_blank" rel="noopener">Verify</a>
+                            @if (! $c->voided_at)
+                                <form method="post" action="{{ $bu }}/insurance-certificates/{{ $c->id }}/void" class="inline" data-confirm="Void {{ $c->number }}? Its links stop working and the verification page will show it as voided.">@csrf
+                                    <input type="hidden" name="reason" value="Voided by {{ $ctx->user->name }}"><button class="btn btn-ghost btn-sm text-red-700">Void</button></form>
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
+                </tbody></table>
             @endif
             </div>
         </details>

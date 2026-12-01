@@ -232,4 +232,19 @@
     </div>
 </section>
 @endif
+@if (! empty($coiAvailable) && ! $preview)
+<section id="coi" class="card card-body mt-4 flex scroll-mt-4 flex-wrap items-center justify-between gap-3">
+    <div>
+        <h2 class="text-base">Need {{ $business['name'] }}’s certificate of insurance?</h2>
+        <p class="text-sm text-slate-600">Get a signed certificate showing their current coverage, with a link to verify it. We’ll also email you a copy.</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+        @if (session('coi_ready'))
+            <form method="post" action="/i/v/{{ $invoice->ulid }}/coi/download">@csrf<input type="hidden" name="certificate" value="{{ session('coi_ready') }}"><button class="btn btn-primary">Download certificate (PDF)</button></form>
+        @else
+            <form method="post" action="/i/v/{{ $invoice->ulid }}/coi">@csrf<button class="btn">Request certificate</button></form>
+        @endif
+    </div>
+</section>
+@endif
 @endsection

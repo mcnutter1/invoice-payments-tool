@@ -52,5 +52,8 @@ Customer credit (spec "customer_credit_entries") is derived from the Customer Ad
 ## Expenses & banking
 `expenses` (`kind` expense|bill — vendor bills are expenses of kind `bill`) · `expense_lines` (billable, billed_invoice_id) · `vendor_payments` · `money_movements` (transfers, owner contributions/draws, loan proceeds/principal) · `bank_accounts` (→ chart account) · `import_batches` (bank CSV + migration) · `bank_transactions` (staging; `UNIQUE(business_id, bank_account_id, fingerprint)`) · `reconciliation_sessions` · `mileage_trips` (`expense_id` → its mileage expense; `toll_expense_id` → linked `source = toll` expense).
 
+## Insurance certificates
+`businesses.insurance_settings` (producer, insured, policies with limits in cents, wording, signer, delivery) · `insurance_certificates` (`number` COI-YYYY-NNNN unique per business, `verify_code` for the public `/verify/coi/{code}` page, holder, `data` snapshot of what was certified, `document_id` → the exact issued PDF and its `sha256`, `voided_at`) · `public_tokens.insurance_certificate_id` for `coi` download links.
+
 ## Delivery, documents, operations
 `private_documents` (tenant, path, mime, size, sha256) · `public_tokens` (sha256 `token_hash` unique, purpose, scoped resource ids, allowed actions, expiry, revocation, usage) · `email_outbox` (encrypted body, status lifecycle, attempts, `needs_review`, provider message id, document version reference) · `email_attempts` · `provider_events` (reserved for verified webhooks; `UNIQUE(provider, provider_event_id)`) · `document_access_events` · `audit_events` · `idempotency_keys` · `job_heartbeats` · Laravel `jobs`/`cache`.

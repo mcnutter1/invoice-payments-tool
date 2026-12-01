@@ -5,7 +5,7 @@
 @include('settings._tabs')
 <nav class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" aria-label="On this page">
     <span class="text-xs font-medium uppercase tracking-wide text-slate-400">On this page</span>
-    <a href="#profile">Profile</a><a href="#reminders">Reminders</a><a href="#w9">W-9</a><a href="#branding">Branding</a><a href="#payments">Payment methods</a><a href="#stripe">Stripe</a><a href="#venmo-feed">Venmo feed</a><a href="#email">Email</a>
+    <a href="#profile">Profile</a><a href="#reminders">Reminders</a><a href="#w9">W-9</a><a href="{{ $bu }}/settings/insurance">Insurance certificate</a><a href="#branding">Branding</a><a href="#payments">Payment methods</a><a href="#stripe">Stripe</a><a href="#venmo-feed">Venmo feed</a><a href="#email">Email</a>
 </nav>
 
 <form id="profile" method="post" action="{{ $bu }}/settings/profile" class="card mt-4">@csrf
@@ -115,6 +115,15 @@
     </details>
     @endif
 </form>
+
+@php $coi = app(\App\Services\Insurance\InsuranceService::class); @endphp
+<div id="insurance" class="card mt-4 scroll-mt-4">
+    <div class="card-head"><h2>Certificate of insurance</h2><span class="chip {{ $coi->ready($b) ? 'chip-green' : 'chip-amber' }}">{{ $coi->ready($b) ? 'Ready to send' : 'Set up needed' }}</span></div>
+    <div class="card-body flex flex-wrap items-center justify-between gap-3 text-sm">
+        <p class="text-slate-600">Your own signed evidence-of-coverage certificate (E&amp;O, cyber, general liability…), sent to clients like your W-9. {{ count($coi->currentPolicies($b)) }} polic{{ count($coi->currentPolicies($b)) === 1 ? 'y' : 'ies' }} in force.</p>
+        <a class="btn" href="{{ $bu }}/settings/insurance">{{ $canManage ? 'Manage insurance' : 'View insurance' }}</a>
+    </div>
+</div>
 
 <form id="branding" method="post" action="{{ $bu }}/settings/branding" enctype="multipart/form-data" class="card mt-4">@csrf
     <div class="card-head"><h2>Invoice branding</h2>@if($canManage)<a class="btn btn-sm" href="{{ $bu }}/settings/preview-pdf" target="_blank" rel="noopener">Preview PDF</a>@endif</div>

@@ -281,6 +281,25 @@ class EmailComposer
         ]);
     }
 
+    public function queueInsuranceCertificate(Business $business, \App\Models\Client $client, \App\Models\InsuranceCertificate $cert, string $to, string $url, \App\Models\PublicToken $token, ?string $message = null): EmailOutbox
+    {
+        $policies = collect($cert->data['policies'] ?? [])->pluck('label')->unique()->implode(', ');
+
+        return $this->queue($business, 'coi', $to, 'Certificate of insurance from '.$business->name(), [
+            'tag' => 'Certificate of insurance',
+            'greeting' => 'Hello'.($client->display_name ? ' '.$client->display_name : '').',',
+            'paragraphs' => array_values(array_filter([
+                $message,
+                $business->name().' has provided a signed certificate of insurance as evidence of its current coverage'.($policies ? ' ('.$policies.')' : '').'. You can download it as a PDF below.',
+            ])),
+            'highlight' => ['label' => 'Certificate', 'value' => $cert->number, 'sub' => 'Holder: '.$cert->holder_name],
+            'buttons' => [['label' => 'Download certificate', 'url' => $url], ['label' => 'Verify authenticity', 'url' => $cert->verifyUrl()]],
+            'notes' => ['This download link was created for '.$to.' and is available until '.$token->expires_at->format('F j, Y')
+                .($token->max_uses ? ' (up to '.$token->max_uses.' downloads)' : '').'. The verification page stays available and shows whether the certificate is still valid.'],
+            'signoff' => 'Thank you,',
+        ]);
+    }
+
     public function queueSigningCode(ContractRecipient $r, string $code): void
     {
         $business = Business::find($r->business_id);
