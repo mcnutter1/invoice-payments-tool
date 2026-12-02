@@ -253,12 +253,41 @@ class InsuranceService
             'insured' => ['name' => $s['insured_name'], 'address' => $s['insured_address']],
             'producer' => ['name' => $s['producer_name'], 'address' => $s['producer_address'], 'phone' => $s['producer_phone'], 'fax' => $s['producer_fax'], 'email' => $s['producer_email'], 'contact' => $s['producer_contact']],
             'policies' => array_map([$this, 'certifiedPolicy'], $policies),
-            'description' => trim($s['description'].($remarks !== '' ? "\n\n".$remarks : '')),
+            'description' => trim((trim($s['description']) ?: $this->autoDescription($s, $policies)).($remarks !== '' ? "\n\n".$remarks : '')),
             'cancellation' => $s['cancellation'],
             'signer' => ['name' => $s['signer_name'], 'title' => $s['signer_title']],
             'attestation' => ($a = $this->attestation($b)) ? $a + ['text' => $this->attestationText($s)] : null,
             'evidence' => $s['evidence'] ? array_intersect_key($s['evidence'], array_flip(['date', 'producer', 'sha256'])) : null,
         ];
+    }
+
+    /** Remarks built from the policies, used when no description of operations has been entered. */
+    public function autoDescription(array $s, ?array $policies = null): string
+    {
+        $policies = array_map([$this, 'normalizePolicy'], $policies ?? $s['policies']);
+        if (! $policies) return '';
+        $money = fn ($c) => '$'.number_format($c / 100, $c % 100 ? 2 : 0);
+        $date = fn ($d) => Carbon::parse($d)->format('m/d/Y');
+        $lines = [];
+        $services = array_values(array_unique(array_filter(array_column($policies, 'insured_services'))));
+        if ($services) $lines[] = 'Operations: '.implode('; ', $services).' services provided by '.trim((string) $s['insured_name']).'.';
+        $claimsMade = array_filter($policies, fn ($p) => $p['basis'] === 'claims_made' && $p['notes'] === '');
+        foreach ($claimsMade as $p) {
+            $lines[] = $p['label'].' policy '.$p['policy_number'].' is written on a claims-made basis'
+                .($p['retroactive_date'] ? ' with a retroactive date of '.$date($p['retroactive_date']) : '')
+                .($p['defense_within_limits'] ? '; defense costs are included within the limits' : '')
+                .($p['retention'] !== null ? '; retention '.$money($p['retention']).' each claim' : '').'.';
+        }
+        foreach ($policies as $p) {
+            if (preg_match('/sub-?limit/i', $p['notes']) && ($amount = $p['limits'][0]['amount'] ?? null)) {
+                $lines[] = $p['label'].' coverage of '.$money($amount).' is a sub-limit of policy '.$p['policy_number'].', part of and not in addition to its total limit.';
+            }
+        }
+        if (! array_filter($policies, fn ($p) => $p['additional_insured'] || $p['subrogation_waived'])) {
+            $lines[] = 'The certificate holder is not an additional insured and no waiver of subrogation applies under the policies shown.';
+        }
+
+        return implode("\n", $lines);
     }
 
     /** Render a certificate; $preview adds a PREVIEW watermark and leaves the PDF unlocked. */
@@ -287,7 +316,7 @@ class InsuranceService
     {
         $today = $b->localToday();
         $cert = new InsuranceCertificate([
-            'number' => 'COI-PREVIEW', 'verify_code' => 'preview', 'holder_name' => 'Sample Certificate Holder', 'holder_address' => "123 Example Street\nAnytown, ST 00000",
+            'number' => 'COI-PREVIEW', 'verify_code' => 'preview', 'holder_name' => '[Your client’s name]', 'holder_address' => "Filled in with the client’s name and address\n(or the holder you enter) when you issue the certificate.",
             'issued_at' => now(), 'data' => $this->snapshot($b, $today, $this->currentPolicies($b, $today) ?: $this->settings($b)['policies']),
         ]);
 

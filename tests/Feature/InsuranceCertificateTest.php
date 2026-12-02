@@ -352,6 +352,22 @@ class InsuranceCertificateTest extends TestCase
         $this->assertSame([250000, 'IT Consulting, Software Development'], [$p['retention'], $p['insured_services']]);
     }
 
+    public function test_blank_description_is_built_from_the_policies(): void
+    {
+        [$owner, $biz, $client] = $this->setupCoi();
+        $input = $this->settings(['description' => '']);
+        $input['policies'][0] += ['retroactive_date' => '2026-11-30', 'retention' => '1,000', 'insured_services' => 'IT Consulting', 'defense_within_limits' => 1];
+        $this->signIn($owner)->post("/b/{$biz->ulid}/settings/insurance", $input)->assertSessionHasNoErrors();
+        $this->signIn($owner)->get("/b/{$biz->ulid}/settings/insurance")->assertOk()->assertSee('Operations: IT Consulting services provided by Robert McNutt LLC.');
+
+        $this->signIn($owner)->post("/b/{$biz->ulid}/clients/{$client->id}/coi/issue", ['remarks' => 'Re: MSA'])->assertOk();
+        $d = InsuranceCertificate::firstOrFail()->data['description'];
+        $this->assertStringContainsString('claims-made basis with a retroactive date of 11/30/2026; defense costs are included within the limits; retention $1,000 each claim.', $d);
+        $this->assertStringContainsString('Cyber Liability coverage of $250,000 is a sub-limit of policy N8PL063884', $d);
+        $this->assertStringContainsString('not an additional insured', $d);
+        $this->assertStringEndsWith('Re: MSA', $d);
+    }
+
     public function test_settings_require_manager_and_certificates_stay_in_their_business(): void
     {
         [$owner, $biz, $client] = $this->setupCoi();

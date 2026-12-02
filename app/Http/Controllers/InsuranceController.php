@@ -29,6 +29,7 @@ class InsuranceController extends Controller
             'expiring' => $this->insurance->expiringSoon($b),
             'current' => $this->insurance->currentPolicies($b),
             'attestation' => $this->insurance->attestation($b),
+            'autoDescription' => $this->insurance->autoDescription($this->insurance->settings($b), $this->insurance->currentPolicies($b) ?: null),
             'attestationText' => $this->insurance->attestationText(array_merge($this->insurance->settings($b), ['signer_name' => $this->insurance->settings($b)['signer_name'] ?: $this->ctx()->user->name],
                 array_filter(['signer_name' => old('signer_name'), 'signer_title' => old('signer_title'), 'insured_name' => old('insured_name')]))),
             'mySignature' => (bool) Membership::where('business_id', $b->id)->where('user_id', $this->ctx()->user->id)->value('signature_document_id'),

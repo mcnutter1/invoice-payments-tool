@@ -111,8 +111,8 @@
     <div class="grid gap-4 lg:grid-cols-2">
         <div class="card card-body space-y-3">
             <h2>Wording</h2>
-            <div><label class="label" for="description">Description of operations / remarks</label><textarea class="input" id="description" name="description" rows="4" maxlength="2000" placeholder="e.g. IT consulting and managed services.">{{ old('description', $s['description']) }}</textarea>
-                <p class="hint">Printed on every certificate. You can add holder-specific remarks when sending.</p></div>
+            <div><label class="label" for="description">Description of operations / remarks</label><textarea class="input" id="description" name="description" rows="4" maxlength="2000" placeholder="{{ $autoDescription ?: 'e.g. IT consulting and managed services.' }}">{{ old('description', $s['description']) }}</textarea>
+                <p class="hint">Printed on every certificate. Leave blank to use the wording shown, built from your policies (services, claims-made terms, sub-limits). You can add holder-specific remarks when sending.</p></div>
             <div><label class="label" for="cancellation">Cancellation notice</label><textarea class="input" id="cancellation" name="cancellation" rows="3" maxlength="600">{{ old('cancellation', $s['cancellation']) }}</textarea></div>
         </div>
         <div class="card card-body space-y-3">
