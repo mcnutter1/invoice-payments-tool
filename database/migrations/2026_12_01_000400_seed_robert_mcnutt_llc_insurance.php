@@ -7,7 +7,8 @@ use Illuminate\Support\Facades\DB;
  * Loads Robert McNutt LLC's insurance (biBERK E&O policy N8PL063884 with its cyber sub-limit) from the
  * carrier's ACORD 25 certificate and policy declarations, so it doesn't have to be typed in.
  *
- * Only touches a business whose legal or display name is "Robert McNutt LLC"; other businesses are left alone.
+ * Only touches businesses whose legal or display name starts with "Robert McNutt" (e.g. "Robert McNutt LLC",
+ * "ROBERT MCNUTT CONSULTING"); other businesses are left alone.
  * Saved details are kept: agency/insured fields are only filled when blank and policies are merged by number.
  * The attestation is deliberately not created — the signer confirms it on the insurance settings page.
  */
@@ -17,9 +18,15 @@ return new class extends Migration
 
     public function up(): void
     {
+        $this->load();
+    }
+
+    /** Safe to run more than once: fills blanks and merges the policies by number. */
+    public function load(): void
+    {
         $norm = fn (?string $s) => preg_replace('/[^a-z0-9]/', '', strtolower((string) $s));
         foreach (DB::table('businesses')->get(['id', 'legal_name', 'display_name', 'insurance_settings']) as $b) {
-            if ($norm($b->legal_name) !== 'robertmcnuttllc' && $norm($b->display_name) !== 'robertmcnuttllc') continue;
+            if (! str_starts_with($norm($b->legal_name), 'robertmcnutt') && ! str_starts_with($norm($b->display_name), 'robertmcnutt')) continue;
             $s = json_decode((string) $b->insurance_settings, true) ?: [];
 
             foreach ($this->details() as $k => $v) {
